@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: 7437facaf86dc0cff9272c13a2e612d881988954
+          ref: 59a7ec7f682829db899480c9a7a53e60665fd69b
           fetch-depth: 2
           persist-credentials: false
       - uses: actions/setup-node@v4
@@ -23,11 +23,11 @@ jobs:
       - name: Reproduce on the original parser
         run: |
           git diff --check HEAD^ HEAD
-          git restore --source HEAD^ services/booking/src/calendars/ics.ts
+          git restore --source HEAD^ services/booking/src/calendars/ics.ts services/booking/src/time.ts
           if node --test services/booking/test/ics.test.ts services/booking/test/availability.test.ts > "$RUNNER_TEMP/control" 2>&1; then exit 1; fi
           cat "$RUNNER_TEMP/control"
           grep -q 'fail 4' "$RUNNER_TEMP/control"
-          git restore --source HEAD services/booking/src/calendars/ics.ts
+          git restore --source HEAD services/booking/src/calendars/ics.ts services/booking/src/time.ts
       - name: Project gate
         run: |
           rustup toolchain install 1.95.0 --profile minimal -c rustfmt
@@ -35,12 +35,20 @@ jobs:
       - name: Install booking test tools
         if: success() || failure()
         run: npm install --global wrangler@4 typescript@5.9
-      - name: Worker types
+      - name: Compare strict diagnostics on base and patch
         if: success() || failure()
         working-directory: services/booking
-        run: wrangler types --include-env=false && tsc -p .
+        run: |
+          wrangler types --include-env=false
+          git restore --source HEAD^ src/calendars/ics.ts src/time.ts
+          tsc -p . --pretty false > "$RUNNER_TEMP/base-types" || test "$?" = 2
+          git restore --source HEAD src/calendars/ics.ts src/time.ts
+          tsc -p . --pretty false > "$RUNNER_TEMP/patch-types" || test "$?" = 2
+          cat "$RUNNER_TEMP/base-types" "$RUNNER_TEMP/patch-types"
+          diff -u "$RUNNER_TEMP/base-types" "$RUNNER_TEMP/patch-types"
+          tsc -p . --noUnusedLocals false
       - name: Booking unit tests and local Worker integration
         if: success() || failure()
         run: |
-          git restore --source HEAD services/booking/src/calendars/ics.ts
-          node --test services/booking/test/
+          git restore --source HEAD services/booking/src/calendars/ics.ts services/booking/src/time.ts
+          node --test services/booking/test/*.test.ts

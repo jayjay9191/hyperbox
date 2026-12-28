@@ -87,6 +87,12 @@ test("a floating time adds calendar days before exact hours and keeps the second
   assert.deepEqual(blocks.map((b) => iso(b.end)).sort(), ["2026-03-29T02:30:15Z", "2026-03-29T03:30:15Z"]);
 });
 
+test("a day ending in Auckland's repeated hour uses the first occurrence", () => {
+  const text = cal(["UID:a", "DTSTART;TZID=Pacific/Auckland:20260404T023000", "DURATION:P1D"]);
+  const blocks = busyFromIcs(text, range, { zone: "UTC" });
+  assert.deepEqual(blocks.map((b) => iso(b.end)), ["2026-04-04T13:30:00Z"]);
+});
+
 test("the last hour of a fall-back week still blocks a range starting inside it", () => {
   const text = cal(["UID:w", "DTSTART;TZID=Europe/Berlin:20261018T090000", "DURATION:P1W"]);
   const tail = { start: at("2026-10-25T07:30:00Z"), end: at("2026-10-25T09:00:00Z") };
