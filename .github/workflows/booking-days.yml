@@ -1,0 +1,46 @@
+name: Booking calendar duration tests
+on:
+  push:
+    branches: [verify-booking-days-591]
+permissions:
+  contents: read
+jobs:
+  booking:
+    if: github.repository == 'jayjay9191/hyperbox'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    env:
+      WRANGLER_SEND_METRICS: 'false'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 7437facaf86dc0cff9272c13a2e612d881988954
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Reproduce on the original parser
+        run: |
+          git diff --check HEAD^ HEAD
+          git restore --source HEAD^ services/booking/src/calendars/ics.ts
+          if node --test services/booking/test/ics.test.ts services/booking/test/availability.test.ts > "$RUNNER_TEMP/control" 2>&1; then exit 1; fi
+          cat "$RUNNER_TEMP/control"
+          grep -q 'fail 4' "$RUNNER_TEMP/control"
+          git restore --source HEAD services/booking/src/calendars/ics.ts
+      - name: Project gate
+        run: |
+          rustup toolchain install 1.95.0 --profile minimal -c rustfmt
+          RUSTUP_TOOLCHAIN=1.95.0 python3 tools/ci.py --base HEAD^
+      - name: Install booking test tools
+        if: success() || failure()
+        run: npm install --global wrangler@4 typescript@5.9
+      - name: Worker types
+        if: success() || failure()
+        working-directory: services/booking
+        run: wrangler types --include-env=false && tsc -p .
+      - name: Booking unit tests and local Worker integration
+        if: success() || failure()
+        run: |
+          git restore --source HEAD services/booking/src/calendars/ics.ts
+          node --test services/booking/test/
