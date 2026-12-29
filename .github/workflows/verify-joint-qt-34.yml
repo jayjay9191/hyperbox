@@ -1,0 +1,40 @@
+name: Check reader, calendar and settings together
+on:
+  push:
+    branches: [verify-joint-qt-34]
+permissions:
+  contents: read
+jobs:
+  integration:
+    if: github.repository == 'jayjay9191/hyperbox'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 37
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f3dd238a1e264ecf0a28b0698c96bd1e1413dba7
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Integrate reviewed heads in the disposable checkout
+        run: |
+          git config user.name 'Local integration'
+          git config user.email 'integration@example.invalid'
+          git update-ref refs/remotes/origin/main f3dd238a1e264ecf0a28b0698c96bd1e1413dba7
+          for head in 134ac511976ff832e7d95f7c7021674550bbf21e 59a7ec7f682829db899480c9a7a53e60665fd69b b1e4982da9e67b0254a6fd51b8874e69cb65406f 590b65fdf716cee48c6027fda062f0435a142f2f 863bc3dec23bf1f0fb041ceec98e711a546d9dfe ; do
+            git cat-file -e "$head^{commit}" || git fetch --no-tags https://github.com/jayjay9191/hyperbox.git "$head"
+            git merge --no-ff --no-edit "$head"
+          done
+          git diff --check f3dd238a1e264ecf0a28b0698c96bd1e1413dba7 HEAD
+          git diff --stat f3dd238a1e264ecf0a28b0698c96bd1e1413dba7 HEAD
+          test "$(git diff --name-only f3dd238a1e264ecf0a28b0698c96bd1e1413dba7 HEAD | wc -l)" -eq 11
+      - name: Build the upstream Qt image
+        run: docker build -q -t integration-qt packaging/ci
+      - name: Check affected QML with the five branches merged
+        run: |
+          docker run --rm --init -v "$PWD:/src" -e CARGO_BUILD_JOBS=3 -e HYPERBOX_QML_JOBS=3 -e RUSTC_WRAPPER= integration-qt bash -ec '
+            git config --global --add safe.directory /src
+            xvfb-run -a python3 tools/hb.py qmltest --retry --changed
+            for t in tst_CalendarToolbar tst_SettingsSystem tst_SettingsPageScroll tst_SettingsAccount tst_HtmlBodyLongWord tst_HtmlBodyFitsWidth; do
+              xvfb-run -a python3 tools/hb.py qmltest "$t"
+            done
+          '
