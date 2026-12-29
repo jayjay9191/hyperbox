@@ -1,0 +1,43 @@
+name: Notifications permission regression
+on:
+  push:
+    branches: [verify-notification-708]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.repository == 'jayjay9191/hyperbox'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Check only the proposed patch using the upstream CI image
+        run: |
+          git checkout --detach HEAD^
+          git diff --check HEAD^ HEAD
+          git diff --stat HEAD^ HEAD
+          git update-ref refs/remotes/origin/main HEAD^
+          df -h .
+          docker build -q -t settings-qt packaging/ci
+          docker run --rm --init -v "$PWD:/src" -e CARGO_BUILD_JOBS=3 -e HYPERBOX_QML_JOBS=3 -e RUSTC_WRAPPER= settings-qt bash -ec '
+            git config --global --add safe.directory /src
+            python3 tools/hb.py gate --base HEAD^
+            python3 tools/hb.py qmltest tst_SettingsSystem
+            mkdir -p /src/screens
+            for theme in dark light; do
+              python3 tools/hb.py capture crates/app/tests/capture/SettingsApp.qml "/src/screens/notifications+mac_on_on_hyperbox-$theme-islands-1440x1050.png" 1440 1050 "$theme"
+            done
+            git restore --source HEAD^ crates/app/qml/SettingsPages.qml
+            if python3 tools/hb.py qmltest tst_SettingsSystem >/tmp/control 2>&1; then exit 1; fi
+            cat /tmp/control
+            grep -F "on description, got Your system shows Hyperbox banners" /tmp/control
+          '
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with:
+          name: notification-preview
+          path: screens/*.png
+          retention-days: 2
