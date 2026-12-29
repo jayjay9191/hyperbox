@@ -1,0 +1,50 @@
+name: Long links in mail tables
+on:
+  push:
+    branches: [verify-display-link-1010]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.repository == 'jayjay9191/hyperbox'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Check only the proposed patch using the upstream CI image
+        run: |
+          git show HEAD:preview32.qml > /tmp/preview32.qml
+          git checkout --detach HEAD^
+          git diff --check HEAD^ HEAD
+          git diff --stat HEAD^ HEAD
+          git update-ref refs/remotes/origin/main HEAD^
+          df -h .
+          docker build -q -t settings-qt packaging/ci
+          docker run --rm --init -v "$PWD:/src" -v /tmp/preview32.qml:/tmp/preview32.qml:ro -e CARGO_BUILD_JOBS=3 -e HYPERBOX_QML_JOBS=3 -e RUSTC_WRAPPER= settings-qt bash -ec '
+            git config --global --add safe.directory /src
+            xvfb-run -a python3 tools/hb.py qmltest tst_HtmlBodyLongWord
+            xvfb-run -a python3 tools/hb.py qmltest tst_HtmlBodyFitsWidth
+            mkdir -p /src/screens
+            driver=crates/app/tests/capture/PreviewLink.qml
+            cp /tmp/preview32.qml "$driver"
+            for state in after before; do
+              if [ "$state" = before ]; then
+                sed -i "s/table a\[href\]{overflow-wrap:anywhere}//g" "$driver" crates/app/tests/qml/tst_HtmlBodyLongWord.qml
+              fi
+              for theme in light dark; do
+                xvfb-run -a python3 tools/hb.py capture "$driver" "/src/screens/$state-$theme.png" 560 536 "$theme"
+              done
+            done
+            if xvfb-run -a python3 tools/hb.py qmltest tst_HtmlBodyLongWord > /tmp/control 2>&1; then cat /tmp/control; exit 1; fi
+            cat /tmp/control
+            grep -F "a page with a long link is scaled to" /tmp/control
+          '
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with:
+          name: table-link-preview
+          path: screens/*.png
+          retention-days: 2
