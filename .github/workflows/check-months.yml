@@ -1,0 +1,32 @@
+name: Calendar toolbar verification
+on:
+  push:
+    branches: [verify-toolbar-984-final]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.repository == 'jayjay9191/hyperbox'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 4
+          persist-credentials: false
+      - name: Check only the proposed patch using the upstream CI image
+        run: |
+          git checkout --detach HEAD^
+          git diff --check HEAD~2 HEAD
+          git diff --stat HEAD^ HEAD
+          git update-ref refs/remotes/origin/main HEAD~2
+          df -h .
+          docker build -t calendar-qt packaging/ci || docker build -t calendar-qt packaging/ci
+          docker run --rm --init -v "$PWD:/src" -e CARGO_BUILD_JOBS=3 -e HYPERBOX_QML_JOBS=3 -e RUSTC_WRAPPER= calendar-qt bash -ec '
+            git config --global --add safe.directory /src
+            python3 tools/hb.py gate --base HEAD~2
+            git restore --source HEAD^ crates/ui/qml/calendar/CalendarToolbar.qml
+            if xvfb-run -a python3 tools/hb.py qmltest tst_CalendarToolbar >/tmp/original 2>&1; then exit 1; fi
+            cat /tmp/original
+            grep -E "is cut at|must stay visible|the last control must fit" /tmp/original
+          '
