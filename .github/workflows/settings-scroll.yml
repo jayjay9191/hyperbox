@@ -1,0 +1,53 @@
+name: Settings scroll bar
+on:
+  push:
+    branches: [verify-settings-scroll-990]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.repository == 'jayjay9191/hyperbox'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Check only the proposed patch using the upstream CI image
+        run: |
+          git show HEAD:capture33.qml > /tmp/capture33.qml
+          git checkout --detach HEAD^
+          git diff --check HEAD^ HEAD
+          git diff --stat HEAD^ HEAD
+          git update-ref refs/remotes/origin/main HEAD^
+          df -h .
+          docker build -q -t settings-qt packaging/ci
+          docker run --rm --init -v "$PWD:/src" -v /tmp/capture33.qml:/tmp/capture33.qml:ro -e CARGO_BUILD_JOBS=3 -e HYPERBOX_QML_JOBS=3 -e RUSTC_WRAPPER= settings-qt bash -ec '
+            git config --global --add safe.directory /src
+            python3 tools/hb.py gate --base HEAD^
+          '
+      - name: Check the page, the account screen and both themes
+        if: success() || failure()
+        run: |
+          docker run --rm --init -v "$PWD:/src" -v /tmp/capture33.qml:/tmp/capture33.qml:ro -e CARGO_BUILD_JOBS=3 -e HYPERBOX_QML_JOBS=3 -e RUSTC_WRAPPER= settings-qt bash -ec '
+            git config --global --add safe.directory /src
+            mkdir -p /src/screens
+            cp /tmp/capture33.qml crates/app/tests/capture/SettingsApp.qml
+            for theme in light dark; do
+              xvfb-run -a python3 tools/hb.py capture crates/app/tests/capture/SettingsApp.qml "/src/screens/account-$theme-islands-1280x832.png" 1280 832 "$theme"
+            done
+            xvfb-run -a python3 tools/hb.py qmltest tst_ScrollBarReach
+            xvfb-run -a python3 tools/hb.py qmltest tst_SettingsAccount
+            xvfb-run -a python3 tools/hb.py qmltest tst_SettingsPageScroll
+            git restore --source HEAD^ crates/ui/qml/screen/SettingsPage.qml
+            if xvfb-run -a python3 tools/hb.py qmltest tst_SettingsPageScroll > /tmp/control 2>&1; then cat /tmp/control; exit 1; fi
+            cat /tmp/control
+            grep -F "no scroll bar on a long Settings page" /tmp/control
+          '
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with:
+          name: settings-scroll
+          path: screens/*.png
+          retention-days: 2
