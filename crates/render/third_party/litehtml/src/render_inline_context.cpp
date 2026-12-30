@@ -423,7 +423,15 @@ void litehtml::render_item_inline_context::place_inline(std::unique_ptr<line_box
 	// anywhere is as narrow as one letter.
 	if (!m_line_boxes.empty() && !m_line_boxes.back()->get_first_text_part())
 	{
-		const word_breaks breaks = word_break_of(item);
+		// Hyperbox: on a table's second measurement, count breaks in a word wider
+		// than one column's share, including its remaining pieces as they get shorter.
+		auto breaks = word_break_of(item);
+		if (breaks == word_breaks::when_needed && self_size.table_word_limit > 0 &&
+			(item->width() > self_size.table_word_limit ||
+			 std::static_pointer_cast<render_item_text>(item->get_el())->is_continuation()))
+		{
+			breaks = word_breaks::when_needed_narrow;
+		}
 		const pixel_t free = m_line_boxes.back()->free_width();
 		if (breaks != word_breaks::none && item->width() > free && (free > 0 || breaks != word_breaks::when_needed))
 		{

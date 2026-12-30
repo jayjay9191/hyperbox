@@ -1347,6 +1347,7 @@ litehtml::containing_block_context litehtml::render_item::calculate_containing_b
 {
 	containing_block_context ret;
 	ret.context_idx = cb_context.context_idx + 1;
+	ret.table_word_limit = cb_context.table_word_limit;
 	ret.width.value = ret.max_width.value = cb_context.width.value - content_offset_width();
 	if(src_el()->css().get_position() != element_position_absolute && src_el()->css().get_position() != element_position_fixed)
 	{
