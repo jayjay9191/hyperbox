@@ -1,0 +1,48 @@
+name: Check column widths in the mail reader
+on:
+  push:
+    branches: [verify-column-width-1010]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.repository == 'jayjay9191/hyperbox'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Check only the proposed patch using the upstream CI image
+        run: |
+          git show HEAD:preview39.qml > /tmp/preview39.qml
+          git checkout --detach HEAD^
+          git diff --check HEAD^ HEAD
+          git diff --stat HEAD^ HEAD
+          git update-ref refs/remotes/origin/main HEAD^
+          df -h .
+          docker build -q -t settings-qt packaging/ci
+          docker run --rm --init -v "$PWD:/src" -v /tmp/preview39.qml:/tmp/preview39.qml:ro -e CARGO_BUILD_JOBS=3 -e HYPERBOX_QML_JOBS=3 -e RUSTC_WRAPPER= settings-qt bash -ec '
+            git config --global --add safe.directory /src
+            python3 tools/hb.py gate --base HEAD^
+            xvfb-run -a python3 tools/hb.py qmltest tst_HtmlBodyLongWord
+            xvfb-run -a python3 tools/hb.py qmltest tst_HtmlBodyFitsWidth
+            mkdir -p /src/screens
+            driver=crates/app/tests/capture/PreviewLink.qml
+            cp /tmp/preview39.qml "$driver"
+            for theme in light dark; do
+              xvfb-run -a python3 tools/hb.py capture "$driver" "/src/screens/after-$theme.png" 660 630 "$theme"
+            done
+            git restore --source=HEAD^ -- crates/render/third_party/litehtml
+            if xvfb-run -a python3 tools/hb.py qmltest tst_HtmlBodyLongWord > /tmp/control 2>&1; then cat /tmp/control; exit 1; fi
+            tail -40 /tmp/control
+            grep -F "a page with a long link is scaled to" /tmp/control
+          '
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with:
+          name: table-link-preview
+          path: screens/*.png
+          if-no-files-found: error
+          retention-days: 2
