@@ -1,0 +1,64 @@
+name: Check Delete in Spam against the demo mailbox
+on:
+  push:
+    branches: [verify-spam-989]
+permissions:
+  contents: read
+jobs:
+  check:
+    if: github.repository == 'jayjay9191/hyperbox'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Prepare a clean checkout of the single-file patch
+        run: |
+          git show HEAD:SpamMenu.qml > /tmp/SpamMenu.qml
+          git show HEAD:control.rs > /tmp/control.rs
+          git checkout --detach HEAD^
+          git diff --check HEAD^ HEAD
+          git diff --stat HEAD^ HEAD
+          git update-ref refs/remotes/origin/main HEAD^
+          docker build -q -t mail-qt packaging/ci
+      - name: Run the project gate
+        run: |
+          docker run --rm --init -v "$PWD:/src" -e CARGO_BUILD_JOBS=3 -e HYPERBOX_QML_JOBS=3 -e RUSTC_WRAPPER= mail-qt bash -ec '
+            git config --global --add safe.directory /src
+            python3 tools/hb.py gate --base HEAD^
+          '
+      - name: Check the menu and keyboard with demo data in both themes
+        if: success() || failure()
+        run: |
+          docker run --rm --init -v "$PWD:/src" -v /tmp/SpamMenu.qml:/tmp/SpamMenu.qml:ro -e CARGO_BUILD_JOBS=3 -e RUSTC_WRAPPER= mail-qt bash -ec '
+            git config --global --add safe.directory /src
+            for t in tst_ReaderMenus tst_RowSwipe tst_DeleteKey; do
+              xvfb-run -a python3 tools/hb.py qmltest "$t"
+            done
+            mkdir -p /src/screens
+            driver=crates/app/tests/capture/SpamMenu.qml
+            cp /tmp/SpamMenu.qml "$driver"
+            for theme in light dark; do
+              timeout 75 xvfb-run -a python3 tools/hb.py capture "$driver" "/src/screens/spam-$theme.png" 1280 800 "$theme"
+            done
+          '
+      - name: Check mixed folders, then restore the original predicate and expect a failure
+        if: success() || failure()
+        run: |
+          docker run --rm --init -v "$PWD:/src" -v /tmp/control.rs:/tmp/control.rs:ro -e CARGO_BUILD_JOBS=3 -e RUSTC_WRAPPER= mail-qt bash -ec '
+            git config --global --add safe.directory /src
+            cargo test -p hyperbox --lib menu_actions
+            cp /tmp/control.rs crates/app/src/menu_actions.rs
+            if cargo test -p hyperbox --lib menu_actions::tests::a_thread_can_be_deleted > /tmp/old 2>&1; then cat /tmp/old; exit 1; fi
+            tail -25 /tmp/old
+            grep -F "assertion" /tmp/old
+            grep -F "a_thread_can_be_deleted_until_all_its_messages_are_in_trash" /tmp/old
+          '
+      - uses: actions/upload-artifact@v4
+        if: success() || failure()
+        with:
+          name: spam-demo
+          path: screens/*.png
+          retention-days: 2
