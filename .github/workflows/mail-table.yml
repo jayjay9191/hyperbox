@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 6
+          fetch-depth: 9
           persist-credentials: false
       - name: Prepare a clean checkout of the single-file patch
         run: |
@@ -56,7 +56,7 @@ jobs:
             cp /tmp/control.rs crates/app/src/menu_actions.rs
             if cargo test -p hyperbox --lib menu_actions::tests::a_thread_can_be_deleted > /tmp/old 2>&1; then cat /tmp/old; exit 1; fi
             tail -25 /tmp/old
-            grep -F "assertion" /tmp/old
+            grep -F "a_thread_can_be_deleted_until_all_its_messages_are_in_trash ... FAILED" /tmp/old
             grep -F "a_thread_can_be_deleted_until_all_its_messages_are_in_trash" /tmp/old
           '
       - uses: actions/upload-artifact@v4
@@ -64,4 +64,5 @@ jobs:
         with:
           name: spam-demo
           path: screens/*.png
+          if-no-files-found: error
           retention-days: 2
