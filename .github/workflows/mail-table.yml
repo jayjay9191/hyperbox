@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 5
+          fetch-depth: 6
           persist-credentials: false
       - name: Prepare a clean checkout of the single-file patch
         run: |
@@ -50,6 +50,7 @@ jobs:
         run: |
           docker run --rm --init -v "$PWD:/src" -v /tmp/control.rs:/tmp/control.rs:ro -e CARGO_BUILD_JOBS=3 -e RUSTC_WRAPPER= mail-qt bash -ec '
             git config --global --add safe.directory /src
+            set -o pipefail
             cargo test -p hyperbox --lib menu_actions | tee /tmp/positive
             grep -F "a_thread_can_be_deleted_until_all_its_messages_are_in_trash ... ok" /tmp/positive
             cp /tmp/control.rs crates/app/src/menu_actions.rs

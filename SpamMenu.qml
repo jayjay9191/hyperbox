@@ -32,13 +32,13 @@ Item {
             if (++ticks > 120) { fail("timeout"); return }
             switch (phase) {
             case 0:
-                if (!shell.thread || shell.currentThread < 0 || !(actions.current?.spamId >= 0)) return
+                if (!shell.thread || shell.currentThread < 0 || actions.current?.id !== shell.currentThread || !(actions.current.spamId >= 0)) return
                 first = shell.currentThread
                 actions.runOpen(first, "spam")
                 next()
                 break
             case 1:
-                if (shell.threads.rowOf(first) >= 0 || !shell.thread || shell.currentThread < 0 || first === shell.currentThread || !(actions.current?.spamId >= 0)) return
+                if (shell.threads.rowOf(first) >= 0 || !shell.thread || shell.currentThread < 0 || first === shell.currentThread || actions.current?.id !== shell.currentThread || !(actions.current.spamId >= 0)) return
                 second = shell.currentThread
                 actions.runOpen(second, "spam")
                 next()
@@ -55,7 +55,7 @@ Item {
                 break
             case 4:
                 if (!actions.menu.visible || ticks < 5) return
-                if (!entry("notSpam") || !entry("delete")) { fail("missing action"); return }
+                if (!actions.targets[0]?.inSpam || actions.targets[0]?.inTrash || !entry("notSpam") || !entry("delete")) { fail("missing action"); return }
                 test.Window.window.contentItem.grabToImage(result => { captured = result.saveToFile(test.out) })
                 next()
                 break
