@@ -362,6 +362,7 @@ namespace litehtml
 
 		int context_idx;
 		uint32_t size_mode;
+		pixel_t table_word_limit = 0; // Hyperbox: measure break-word opportunities only for a table that overflows.
 
 		containing_block_context() :
 				width(0, cbc_value_type_auto),

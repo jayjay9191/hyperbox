@@ -1347,6 +1347,12 @@ litehtml::containing_block_context litehtml::render_item::calculate_containing_b
 {
 	containing_block_context ret;
 	ret.context_idx = cb_context.context_idx + 1;
+	// Hyperbox: the share of a table column includes the box's padding and borders.
+	ret.table_word_limit = cb_context.table_word_limit;
+	if (ret.table_word_limit > 0 && src_el()->css().get_display() == display_table_cell)
+	{
+		ret.table_word_limit = std::max<pixel_t>(1, cb_context.table_word_limit - content_offset_width());
+	}
 	ret.width.value = ret.max_width.value = cb_context.width.value - content_offset_width();
 	if(src_el()->css().get_position() != element_position_absolute && src_el()->css().get_position() != element_position_fixed)
 	{

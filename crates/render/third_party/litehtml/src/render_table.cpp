@@ -13,7 +13,8 @@ namespace
 	{
 		return same(a.width, b.width) && same(a.render_width, b.render_width) && same(a.min_width, b.min_width) &&
 			same(a.max_width, b.max_width) && same(a.height, b.height) && same(a.min_height, b.min_height) &&
-			same(a.max_height, b.max_height) && a.context_idx == b.context_idx && a.size_mode == b.size_mode;
+			same(a.max_height, b.max_height) && a.context_idx == b.context_idx && a.size_mode == b.size_mode &&
+			a.table_word_limit == b.table_word_limit;
 	}
 
 	// Hyperbox: a cell's width at a containing block, measured once per document render pass. A
@@ -215,6 +216,17 @@ litehtml::pixel_t litehtml::render_item_table::_render(pixel_t x, pixel_t y, con
     else
     {
         table_width = m_grid->calc_table_width(available_width - table_width_spacing, self_size.width.type == containing_block_context::cbc_value_type_auto, min_table_width, max_table_width);
+    }
+
+    // Hyperbox: keep short newsletter buttons whole. Only if the columns cannot fit
+    // even at their minimum widths, count breaks inside long order numbers and URLs.
+    // A zero-width probe from a parent table must still report whole words.
+    if (self_size.table_word_limit == 0 && m_grid->cols_count() > 0 && available_width > table_width_spacing &&
+        min_table_width + table_width_spacing > available_width)
+    {
+        auto retry = containing_block_size;
+        retry.table_word_limit = (available_width - table_width_spacing) / m_grid->cols_count();
+        return _render(x, y, retry, fmt_ctx, false);
     }
 
     // Hyperbox: an auto-width table narrower than its min-width lays its columns out to it.
